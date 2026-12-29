@@ -419,6 +419,15 @@ export class Printer {
              */
             this["useTLS"] = false;
         }
+        if (!("certSHA256" in $$source)) {
+            /**
+             * CertSHA256 is the fingerprint of the certificate the printer showed the
+             * first time it was used over TLS. Only the store sets it.
+             * @member
+             * @type {string}
+             */
+            this["certSHA256"] = "";
+        }
 
         Object.assign(this, $$source);
     }

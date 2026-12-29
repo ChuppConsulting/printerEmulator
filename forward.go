@@ -4,8 +4,12 @@ import (
 	"bytes"
 	"compress/zlib"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/binary"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -92,17 +96,66 @@ func ippPrintJobRequest(p Printer, docFormat, jobName string) []byte {
 	return b.Bytes()
 }
 
-var ippClient = &http.Client{
-	Timeout: sendTimeout,
-	Transport: &http.Transport{
-		// Network printers almost always use self-signed certificates.
-		TLSClientConfig:     &tls.Config{InsecureSkipVerify: true},
-		DialContext:         (&net.Dialer{Timeout: dialTimeout}).DialContext,
-		MaxIdleConnsPerHost: 2,
-	},
+// ErrCertificateChanged is returned when a printer shows another certificate
+// than the one remembered for it.
+var ErrCertificateChanged = errors.New("the printer's certificate has changed, so nothing was sent. " +
+	"If the printer was replaced or reset, choose \"Trust new certificate\" for it under Network printers")
+
+// rememberCert records the fingerprint of a printer used for the first time
+// and returns the one on record.
+type rememberCert func(printerID int, fingerprint string) (string, error)
+
+// newIPPClient returns a client for one job to one printer. It is not shared,
+// so that every job's connection goes through checkCertificate.
+func newIPPClient(p Printer, remember rememberCert) *http.Client {
+	return &http.Client{
+		Timeout: sendTimeout,
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{
+				// Network printers almost always use self-signed certificates,
+				// which the standard check refuses. checkCertificate replaces it.
+				InsecureSkipVerify: true,
+				VerifyConnection: func(cs tls.ConnectionState) error {
+					return checkCertificate(cs, p, remember)
+				},
+			},
+			DialContext:         (&net.Dialer{Timeout: dialTimeout}).DialContext,
+			MaxIdleConnsPerHost: 2,
+		},
+	}
 }
 
-func sendIPP(ctx context.Context, p Printer, docFormat, jobName string, doc []byte) error {
+// checkCertificate accepts a certificate that a trusted authority issued for
+// the printer's address, and otherwise only the one the printer showed the
+// first time it was used.
+func checkCertificate(cs tls.ConnectionState, p Printer, remember rememberCert) error {
+	if len(cs.PeerCertificates) == 0 {
+		return errors.New("the printer sent no certificate")
+	}
+	leaf := cs.PeerCertificates[0]
+	inter := x509.NewCertPool()
+	for _, c := range cs.PeerCertificates[1:] {
+		inter.AddCert(c)
+	}
+	if _, err := leaf.Verify(x509.VerifyOptions{DNSName: p.IPAddress, Intermediates: inter}); err == nil {
+		return nil
+	}
+	sum := sha256.Sum256(leaf.Raw)
+	seen := hex.EncodeToString(sum[:])
+	known := p.CertSHA256
+	if known == "" {
+		var err error
+		if known, err = remember(p.PrinterID, seen); err != nil {
+			return fmt.Errorf("remember the printer's certificate: %w", err)
+		}
+	}
+	if known != seen {
+		return ErrCertificateChanged
+	}
+	return nil
+}
+
+func sendIPP(ctx context.Context, client *http.Client, p Printer, docFormat, jobName string, doc []byte) error {
 	scheme := "http"
 	if p.UseTLS {
 		scheme = "https"
@@ -113,7 +166,7 @@ func sendIPP(ctx context.Context, p Printer, docFormat, jobName string, doc []by
 		return err
 	}
 	req.Header.Set("Content-Type", ippContentType)
-	resp, err := ippClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}
@@ -133,13 +186,18 @@ func sendIPP(ctx context.Context, p Printer, docFormat, jobName string, doc []by
 
 // SendIPP prints rendered labels on an IPP printer, one job per label, as
 // PDF sized to the label, falling back to PNG for printers without PDF.
-func SendIPP(ctx context.Context, p Printer, labels []RenderedLabel, dpmm int) error {
+func SendIPP(ctx context.Context, p Printer, labels []RenderedLabel, dpmm int, remember rememberCert) error {
+	client := newIPPClient(p, remember)
+	defer client.CloseIdleConnections()
 	stamp := time.Now().Format("20060102-150405")
 	for i, l := range labels {
 		name := fmt.Sprintf("ZPL-Label-%s-%d", stamp, i+1)
-		err := sendIPP(ctx, p, "application/pdf", name, LabelPDF(l.Image, dpmm))
+		err := sendIPP(ctx, client, p, "application/pdf", name, LabelPDF(l.Image, dpmm))
+		if errors.Is(err, ErrCertificateChanged) {
+			return ErrCertificateChanged
+		}
 		if err != nil {
-			if perr := sendIPP(ctx, p, "image/png", name, l.PNG); perr != nil {
+			if perr := sendIPP(ctx, client, p, "image/png", name, l.PNG); perr != nil {
 				return fmt.Errorf("%v (PNG fallback: %v)", err, perr)
 			}
 		}

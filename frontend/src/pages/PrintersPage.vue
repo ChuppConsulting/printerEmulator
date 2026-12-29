@@ -52,6 +52,7 @@
           <q-btn v-else flat dense no-caps icon="visibility" label="Back to preview" @click="updateSettings({ mode: 'preview' }, 0)" />
           <q-space />
           <q-btn flat round dense icon="network_check" :loading="testing === p.printerID" @click="test(p)"><q-tooltip>Check connection</q-tooltip></q-btn>
+          <q-btn v-if="p.printerType === 'IPP' && p.useTLS" flat round dense icon="verified_user" @click="trustNew(p)"><q-tooltip>Trust new certificate</q-tooltip></q-btn>
           <q-btn flat round dense icon="edit" @click="edit(p)"><q-tooltip>Edit</q-tooltip></q-btn>
           <q-btn flat round dense icon="delete_outline" color="negative" @click="remove(p)"><q-tooltip>Delete</q-tooltip></q-btn>
         </q-card-actions>
@@ -150,6 +151,21 @@ async function test (p, key = p.printerID) {
 function forwardTo (p) {
   updateSettings({ mode: 'forward', forwardPrinterID: p.printerID }, 0)
   notifyOK(`Jobs now go to ${p.printerName}`)
+}
+
+function trustNew (p) {
+  $q.dialog({
+    title: `Trust a new certificate for ${p.printerName}?`,
+    message: 'Do this only if the printer was replaced or reset. The next job will remember the certificate the printer shows then.',
+    cancel: { flat: true, noCaps: true },
+    ok: { label: 'Trust new certificate', color: 'primary', unelevated: true, noCaps: true }
+  }).onOk(async () => {
+    try {
+      await api.ForgetPrinterCertificate(p.printerID)
+      await refreshPrinters()
+      notifyOK(`The next job will remember the certificate of ${p.printerName}`)
+    } catch (e) { notifyError(e) }
+  })
 }
 
 function remove (p) {
