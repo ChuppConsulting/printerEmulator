@@ -2,8 +2,8 @@ github.com/coder/websocket v1.8.14 h1:9L0p0iKiNOibykf283eHkKUHHrpG7f65OE3BhhO7v9
 github.com/coder/websocket v1.8.14/go.mod h1:NX3SzP+inril6yawo5CQXx8+fk145lPDC6pumgx0mVg=
 github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
-github.com/dchupp/DataMagik-ZPL-To-Image v0.3.3 h1:WCpeuNvOtq++ye+8h2KOCNgCc0gb7Ag47FKzJ7NJVg0=
-github.com/dchupp/DataMagik-ZPL-To-Image v0.3.3/go.mod h1:i62obdgQv+q60NbFTB6bImWBMMmLOynGymqB3yp9Wb0=
+github.com/dchupp/DataMagik-ZPL-To-Image v0.3.4 h1:qyhSiEYd4kulIXSJyNAT/E5fVd7jKZg+h8FoUsZsx9g=
+github.com/dchupp/DataMagik-ZPL-To-Image v0.3.4/go.mod h1:i62obdgQv+q60NbFTB6bImWBMMmLOynGymqB3yp9Wb0=
 github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=
 github.com/dustin/go-humanize v1.1.0/go.mod h1:hc1CvRkJMsgxqjmjMQF3QNRAZBwY8AXBAzKYoSX9sFI=
 github.com/ebitengine/purego v0.11.1 h1:2zpWRSQNVKN4eKsKO9eM1ILDgWfYMY9GwqRmK6XeQ/0=
