@@ -56,6 +56,16 @@ export function DeleteRelayGroup(id) {
 }
 
 /**
+ * ForgetPrinterCertificate accepts that a printer has a new certificate: the
+ * next job remembers whichever one the printer then shows.
+ * @param {number} id
+ * @returns {$CancellablePromise<void>}
+ */
+export function ForgetPrinterCertificate(id) {
+    return $Call.ByID(1760180472, id);
+}
+
+/**
  * JobZPL returns the raw data of a job, if it is still in the history.
  * @param {number} jobID
  * @returns {$CancellablePromise<string>}

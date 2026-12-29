@@ -433,7 +433,7 @@ func (s *EmulatorService) deliver(targets []Printer, data []byte, labels []Rende
 			case len(labels) == 0:
 				err = errors.New("nothing to print")
 			default:
-				err = SendIPP(ctx, p, labels, st.DPMM)
+				err = SendIPP(ctx, p, labels, st.DPMM, s.store.RememberCertificate)
 			}
 			d := Delivery{PrinterID: p.PrinterID, PrinterName: p.PrinterName, OK: err == nil, Millis: time.Since(t0).Milliseconds()}
 			if err != nil {
@@ -599,6 +599,12 @@ func (s *EmulatorService) DeletePrinter(id int) error {
 		return err
 	}
 	return nil
+}
+
+// ForgetPrinterCertificate accepts that a printer has a new certificate: the
+// next job remembers whichever one the printer then shows.
+func (s *EmulatorService) ForgetPrinterCertificate(id int) error {
+	return s.store.ForgetCertificate(id)
 }
 
 // TestPrinter checks that a printer's port is reachable.

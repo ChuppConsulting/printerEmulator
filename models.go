@@ -126,6 +126,9 @@ type Printer struct {
 	PrinterType string `json:"printerType"`
 	IPPEndpoint string `json:"ippEndpoint"`
 	UseTLS      bool   `json:"useTLS"`
+	// CertSHA256 is the fingerprint of the certificate the printer showed the
+	// first time it was used over TLS. Only the store sets it.
+	CertSHA256 string `json:"certSHA256"`
 }
 
 func (p Printer) Normalize() (Printer, error) {

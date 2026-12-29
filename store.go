@@ -67,6 +67,7 @@ func (s *Store) migrate() error {
 	for _, q := range []string{
 		`ALTER TABLE printers ADD COLUMN ippEndpoint TEXT DEFAULT '/ipp/print'`,
 		`ALTER TABLE printers ADD COLUMN useTLS INTEGER DEFAULT 0`,
+		`ALTER TABLE printers ADD COLUMN certSHA256 TEXT DEFAULT ''`,
 		`ALTER TABLE relay_groups ADD COLUMN name TEXT DEFAULT ''`,
 	} {
 		if _, err := s.db.Exec(q); err != nil && !strings.Contains(err.Error(), "duplicate column") {
@@ -121,12 +122,12 @@ func (s *Store) SaveSettings(st Settings) error {
 }
 
 const printerColumns = `printerID, printerName, ipAddress, printerPort, printerType,
-	COALESCE(ippEndpoint, '/ipp/print'), COALESCE(useTLS, 0)`
+	COALESCE(ippEndpoint, '/ipp/print'), COALESCE(useTLS, 0), COALESCE(certSHA256, '')`
 
 func scanPrinter(row interface{ Scan(...any) error }) (Printer, error) {
 	var p Printer
 	var tls int
-	err := row.Scan(&p.PrinterID, &p.PrinterName, &p.IPAddress, &p.PrinterPort, &p.PrinterType, &p.IPPEndpoint, &tls)
+	err := row.Scan(&p.PrinterID, &p.PrinterName, &p.IPAddress, &p.PrinterPort, &p.PrinterType, &p.IPPEndpoint, &tls, &p.CertSHA256)
 	p.UseTLS = tls != 0
 	return p, err
 }
@@ -168,6 +169,7 @@ func (s *Store) SavePrinter(p Printer) (Printer, error) {
 		tls = 1
 	}
 	if p.PrinterID == 0 {
+		p.CertSHA256 = ""
 		res, err := s.db.Exec(`INSERT INTO printers (printerName, ipAddress, printerPort, printerType, ippEndpoint, useTLS)
 			VALUES (?, ?, ?, ?, ?, ?)`, p.PrinterName, p.IPAddress, p.PrinterPort, p.PrinterType, p.IPPEndpoint, tls)
 		if err != nil {
@@ -177,9 +179,32 @@ func (s *Store) SavePrinter(p Printer) (Printer, error) {
 		p.PrinterID = int(id)
 		return p, err
 	}
-	_, err = s.db.Exec(`UPDATE printers SET printerName=?, ipAddress=?, printerPort=?, printerType=?, ippEndpoint=?, useTLS=?
-		WHERE printerID=?`, p.PrinterName, p.IPAddress, p.PrinterPort, p.PrinterType, p.IPPEndpoint, tls, p.PrinterID)
-	return p, err
+	// The certificate belongs to the address, so a new address starts over.
+	// On the right of SET, SQLite reads the values from before the update.
+	if _, err = s.db.Exec(`UPDATE printers SET printerName=?, ipAddress=?, printerPort=?, printerType=?, ippEndpoint=?, useTLS=?,
+		certSHA256 = CASE WHEN ipAddress=? AND printerPort=? THEN certSHA256 ELSE '' END
+		WHERE printerID=?`, p.PrinterName, p.IPAddress, p.PrinterPort, p.PrinterType, p.IPPEndpoint, tls,
+		p.IPAddress, p.PrinterPort, p.PrinterID); err != nil {
+		return p, err
+	}
+	return s.Printer(p.PrinterID)
+}
+
+// RememberCertificate stores the fingerprint of a printer that has none yet
+// and returns the one on record, which another job may have stored first.
+func (s *Store) RememberCertificate(id int, fingerprint string) (string, error) {
+	if _, err := s.db.Exec(`UPDATE printers SET certSHA256=? WHERE printerID=? AND COALESCE(certSHA256, '')=''`, fingerprint, id); err != nil {
+		return "", err
+	}
+	p, err := s.Printer(id)
+	return p.CertSHA256, err
+}
+
+// ForgetCertificate makes the next TLS connection remember the printer's
+// certificate anew.
+func (s *Store) ForgetCertificate(id int) error {
+	_, err := s.db.Exec(`UPDATE printers SET certSHA256='' WHERE printerID=?`, id)
+	return err
 }
 
 // DeletePrinter removes a printer and drops it from every relay group.
